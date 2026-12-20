@@ -1,4 +1,4 @@
-name: PROD CI Pipeline
+name: PROD CI/CD Pipeline
 
 on:
   workflow_dispatch:
@@ -7,8 +7,8 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build & Test (PROD)
+  build_and_deploy:
+    name: Build & Deploy (PROD)
     runs-on: self-hosted
     environment: prod
 
@@ -30,16 +30,22 @@ jobs:
           VITE_APP_ENV: ${{ vars.APP_ENV }}
         run: npm run build
 
-      - name: Test health endpoint
-        env:
-          APP_ENV: ${{ vars.APP_ENV }}
-          PORT: ${{ vars.PORT }}
+      - name: Deploy release
         run: |
-          node server.js &
-          SERVER_PID=$!
+          RELEASE=/var/www/pulse/releases/r${{ github.run_number }}
+          mkdir -p "$RELEASE"
+          cp -r dist server.js package.json package-lock.json "$RELEASE/"
+          cd "$RELEASE"
+          npm ci --omit=dev
+          ln -sfn "$RELEASE" /var/www/pulse/current
+
+      - name: Restart app
+        run: sudo /usr/bin/systemctl restart pulse
+
+      - name: Health check
+        run: |
           sleep 3
-          curl -f "http://127.0.0.1:${PORT}/health"
-          kill $SERVER_PID || true
+          curl -f http://127.0.0.1/health
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
